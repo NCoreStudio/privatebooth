@@ -1,0 +1,341 @@
+// 座席表での選択は管理者画面の一括確保と独立して管理する。
+class SeatSelection {
+    constructor(app) {
+        this.app = app;
+        this.layout = document.getElementById('seatLayout');
+        this.bar = document.getElementById('rangeBar');
+        this.filter = document.getElementById('rangeFilter');
+        this.seats = new Set();
+        this.box = document.createElement('div');
+        this.box.id = 'rangeBox';
+        this.box.hidden = true;
+        document.body.append(this.box);
+        this.filter.onchange = () => this.render();
+        document.getElementById('rangeClear').onclick = () => this.cancel();
+        document.getElementById('rangeAdd').onclick = () => this.openForm();
+        document.getElementById('rangeDelete').onclick = () => this.save('delete');
+        document.getElementById('rangeMove').onclick = () => this.place('move');
+        document.getElementById('rangeCopy').onclick = () => this.place('copy');
+        this.layout.addEventListener('dragstart', e => {
+            if (this.pointer || this.seats.size || this.busy) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }, true);
+        this.layout.oncontextmenu = e => { if (this.touch || this.pointer?.touch || e.pointerType === 'touch') e.preventDefault(); };
+        this.layout.addEventListener('pointermove', e => {
+            if (this.mode && !this.pointer) this.preview(e.target.closest('.seat'));
+        });
+        this.layout.onpointerleave = () => this.preview(null);
+        this.layout.parentElement.addEventListener('pointerdown', e => this.start(e));
+        window.addEventListener('pointermove', e => this.move(e));
+        window.addEventListener('pointerup', e => this.end(e));
+        const interrupt = () => {
+            if (this.pointer?.active) this.cancel();
+            else this.stop();
+        };
+        window.addEventListener('pointercancel', interrupt);
+        window.addEventListener('blur', interrupt);
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && !document.querySelector('dialog[open]')) this.cancel();
+        });
+        document.addEventListener('pointerdown', e => {
+            if (this.seats.size && !e.target.closest('.main, #sidePanel')) this.cancel();
+        }, true);
+    }
+
+    get tiles() { return [...this.layout.querySelectorAll('.seat')]; }
+    get selected() { return this.app.reservations.filter(r => this.seats.has(r.seatNo)); }
+    key(r) { return JSON.stringify([r.startMin, r.endMin, r.course || r.name]); }
+    get records() {
+        return this.selected.filter(r => !this.filter.value || this.key(r) === this.filter.value);
+    }
+
+    stop() {
+        clearTimeout(this.timer);
+        this.pointer = null;
+        this.box.hidden = true;
+        this.preview(null);
+        this.app.updateSeatDraggable();
+    }
+
+    cancel() {
+        if (this.busy) return;
+        if (this.editing) this.app.hideSidePanel();
+        else this.clear();
+    }
+
+    clear() {
+        this.seats.clear();
+        this.selectionVersion = null;
+        this.mode = null;
+        this.touch = false;
+        this.editing = false;
+        this.stop();
+        this.bar.hidden = true;
+        document.getElementById('rangeHint').hidden = false;
+        document.getElementById('reservationsList').hidden = false;
+        document.getElementById('sideSubmitBtn').textContent = '予約登録';
+        this.tiles.forEach(t => t.classList.remove('range-selected'));
+    }
+
+    click(e, seat) {
+        if (this.ignoreClick || this.busy) return;
+        if (this.mode) return this.drop(seat);
+        if (e.ctrlKey || e.metaKey || this.touch) {
+            if (this.editing) return;
+            this.app.hideSidePanel();
+            if (this.seats.has(seat)) this.seats.delete(seat);
+            else this.seats.add(seat);
+            this.sync();
+        } else {
+            this.cancel();
+            this.app.showSidePanel(seat);
+        }
+    }
+
+    start(e) {
+        if (e.button !== 0 || !e.isPrimary || this.busy || this.bar.contains(e.target)) return;
+        this.ignoreClick = false;
+        const tile = e.target.closest('.seat');
+        const seat = Number(tile?.dataset.seat);
+        if (this.mode) {
+            if (!tile) this.cancel();
+            return;
+        }
+        const touch = e.pointerType === 'touch';
+        const add = e.ctrlKey || e.metaKey;
+        const group = !add && this.seats.has(seat) && this.records.some(r => r.seatNo === seat);
+        if (!touch && !add && tile?.draggable) return; // 既存の単席ドラッグ
+        if (touch && (!tile || this.touch)) {
+            if (!tile) this.cancel();
+            return;
+        }
+        if (this.editing && tile) return;
+        if (tile) tile.draggable = false;
+        this.pointer = { x: e.clientX, y: e.clientY, seat, touch, group,
+            base: add ? [...this.seats] : [] };
+        if (touch) this.timer = setTimeout(() => {
+            this.app.hideSidePanel();
+            this.touch = true;
+            this.ignoreClick = true;
+            this.seats.add(seat);
+            this.sync();
+        }, 480);
+    }
+
+    move(e) {
+        const p = this.pointer;
+        if (!p || !e.isPrimary) return;
+        const x = e.clientX, y = e.clientY;
+        if (!p.active && Math.hypot(x - p.x, y - p.y) < 5) return;
+        if (p.touch) return this.stop();
+        if (!p.active) {
+            if (this.editing) return this.cancel();
+            this.app.hideSidePanel();
+            p.active = true;
+            this.ignoreClick = true;
+            if (p.group) this.place('move', p.seat);
+            else this.bar.hidden = true;
+        }
+        if (p.group) return this.preview(e.target.closest('.seat'));
+        const left = Math.min(x,p.x), top = Math.min(y,p.y);
+        const right = Math.max(x,p.x), bottom = Math.max(y,p.y);
+        this.box.hidden = false;
+        Object.assign(this.box.style, {left:left+'px', top:top+'px',
+            width:right-left+'px', height:bottom-top+'px'});
+        this.seats = new Set(p.base);
+        for (const tile of this.tiles) {
+            const b = tile.getBoundingClientRect();
+            const n = +tile.dataset.seat;
+            if (b.left < right && b.right > left && b.top < bottom && b.bottom > top) this.seats.add(n);
+            tile.classList.toggle('range-selected', this.seats.has(n));
+        }
+    }
+
+    end(e) {
+        const p = this.pointer;
+        if (!p || !e.isPrimary) return;
+        this.stop();
+        if (p.touch) return;
+        if (!p.active) {
+            if (!p.seat) this.cancel();
+            return;
+        }
+        if (p.group) {
+            const target = e.target.closest('.seat');
+            if (target) this.drop(+target.dataset.seat);
+            else this.cancel();
+        } else {
+            this.sync();
+            if (this.seats.size && !this.selected.length && !e.ctrlKey && !e.metaKey) this.openForm();
+        }
+    }
+
+    sync() {
+        if (this.busy || this.editing) return;
+        if (!this.seats.size) return this.clear();
+        this.selectionVersion = JSON.stringify(this.selected);
+        this.mode = null;
+        const groups = new Map();
+        for (const r of this.selected) {
+            const key = this.key(r);
+            groups.set(key, (groups.get(key) || 0) + 1);
+        }
+        this.filter.replaceChildren(new Option('すべての予約', ''));
+        for (const [key, count] of groups) {
+            const [start,end,label] = JSON.parse(key);
+            this.filter.add(new Option(this.app.formatTime(start)+'〜'+this.app.formatTime(end)+' '+label+' ('+count+'件)', key));
+        }
+        this.render();
+        this.app.updateSeatDraggable();
+    }
+
+    onReservationsChanged() {
+        if (this.busy || this.editing || !this.seats.size || this.pointer?.active) return;
+        if (this.selectionVersion !== JSON.stringify(this.selected)) {
+            this.clear();
+            this.app.showToast('選択中の予約が変更されました。再度選択してください', 'info');
+        }
+    }
+
+    render() {
+        const records = this.records;
+        this.bar.hidden = false;
+        document.getElementById('rangeHint').hidden = true;
+        document.getElementById('rangeCount').textContent = this.mode
+            ? (this.mode === 'move' ? '移動' : '複製')+'先を選択（基準 '+this.anchor+'番席）'
+            : this.seats.size+'席選択中'+(records.length ? '・'+records.length+'件' : '');
+        this.filter.hidden = !!this.mode || this.filter.options.length <= 2;
+        document.getElementById('rangeAdd').hidden = !!this.mode;
+        for (const id of ['rangeMove','rangeCopy','rangeDelete']) {
+            document.getElementById(id).hidden = !!this.mode || !records.length;
+        }
+        for (const t of this.tiles) {
+            const n = +t.dataset.seat;
+            t.classList.toggle('range-selected', this.filter.value || this.mode
+                ? records.some(r => r.seatNo === n) : this.seats.has(n));
+        }
+    }
+
+    openForm() {
+        this.filter.value = '';
+        this.render();
+        this.editing = true;
+        this.bar.hidden = true;
+        this.app.showSidePanel(null);
+        document.getElementById('reservationsList').hidden = true;
+        document.getElementById('seatInfoText').textContent = [...this.seats].sort((a,b)=>a-b).join('・')+'番席';
+        document.getElementById('sideSubmitBtn').textContent = this.seats.size+'席に予約を登録';
+    }
+
+    // 7Fの通路など、席番号が連続しない場所もグリッド上の位置で対応付ける。
+    place(mode, anchor) {
+        this.mode = mode;
+        this.anchor = anchor || Math.min(...this.records.map(r => r.seatNo));
+        this.grid = new Map(this.tiles.map(tile => {
+            const css = getComputedStyle(tile);
+            return [+tile.dataset.seat, {row:+css.gridRowStart, col:+css.gridColumnStart}];
+        }));
+        this.render();
+    }
+
+    mapping(target) {
+        const from = this.grid.get(this.anchor), to = this.grid.get(target);
+        const map = new Map();
+        for (const r of this.records) {
+            const pos = this.grid.get(r.seatNo);
+            const dest = [...this.grid].find(([,p]) =>
+                p.row === pos.row + to.row - from.row && p.col === pos.col + to.col - from.col);
+            map.set(r.seatNo, dest?.[0]);
+        }
+        return map;
+    }
+
+    overlaps(a,b) { return a.startMin < b.endMin && b.startMin < a.endMin; }
+
+    valid(map, rows) {
+        const records = this.records;
+        const moving = new Set(this.mode === 'move' ? records.map(r => r.id) : []);
+        return records.length && records.every(r => map.get(r.seatNo) &&
+            !rows.some(o => !moving.has(o.id) && o.seatNo === map.get(r.seatNo) && this.overlaps(o,r)));
+    }
+
+    preview(tile) {
+        this.tiles.forEach(t => t.classList.remove('range-ok','range-ng'));
+        if (!this.mode || !tile) return;
+        const map = this.mapping(+tile.dataset.seat);
+        const valid = this.valid(map, this.app.reservations);
+        const destinations = new Set(map.values());
+        for (const t of this.tiles) {
+            if (destinations.has(+t.dataset.seat)) t.classList.add(valid ? 'range-ok' : 'range-ng');
+        }
+    }
+
+    drop(target) {
+        const map = this.mapping(target);
+        if (target === this.anchor || !this.valid(map, this.app.reservations)) {
+            return this.app.showToast('元の席と異なる、同じ配置で空いている場所を選んでください', 'error');
+        }
+        const pairs = [...map].sort(([a],[b])=>a-b).map(([a,b])=>a+'→'+b).join('、');
+        if (confirm(this.records.length+'件を'+(this.mode === 'move'?'移動':'複製')+'しますか？\n席番号　'+pairs)) {
+            this.save(this.mode, map);
+        }
+    }
+
+    async save(action, data) {
+        if (this.busy) return;
+        const {currentDate:date,currentFloor:floor} = this.app;
+        const seats = [...this.seats];
+        const records = this.records;
+        const label = {add:'登録',copy:'複製',move:'移動',delete:'削除'}[action];
+        const affected = [...new Set(records.map(r=>r.seatNo))].sort((a,b)=>a-b);
+        if (action === 'delete' && !confirm(date+' '+floor+'　'+affected.length+
+            '席・'+records.length+'件を削除しますか？\n'+affected.join('・')+'番席\n'+this.filter.selectedOptions[0].text+'\nこの操作は元に戻せません。')) return;
+        this.busy = true;
+        const container = this.layout.closest('.container');
+        container.inert = true;
+        try {
+            const snapshot = await reservationsCollection.where('date','==',date).where('floor','==',floor).get({source:'server'});
+            const rows = snapshot.docs.map(doc => ({...doc.data(),id:doc.id}));
+            const batch = db.batch();
+            let count = 0;
+            const now = new Date();
+            if (action === 'add') {
+                const available = seats.filter(n => !rows.some(r => r.seatNo === n && this.overlaps(data,r)));
+                const skipped = seats.filter(n => !available.includes(n));
+                if (!available.length) return this.app.showToast('選択した全席で時間帯が重複しています','error');
+                if (skipped.length && !confirm(skipped.join('・')+'番席は時間が重なります。\n残りの'+available.length+'席に登録しますか？')) return;
+                for (const seatNo of available) {
+                    batch.set(reservationsCollection.doc(), {...data,date,floor,seatNo,createdAt:now,updatedAt:now});
+                    count++;
+                }
+            } else {
+                const changed = records.some(r => {
+                    const fresh = rows.find(o => o.id === r.id);
+                    return !fresh || Object.keys(r).some(k => JSON.stringify(r[k]) !== JSON.stringify(fresh[k]));
+                });
+                if (changed || (action !== 'delete' && !this.valid(data,rows))) {
+                    this.clear();
+                    return this.app.showToast('予約が変わりました。再度選択してください','error');
+                }
+                for (const {id,batchId,...r} of records) {
+                    if (action === 'delete') batch.delete(reservationsCollection.doc(id));
+                    else if (action === 'move') batch.update(reservationsCollection.doc(id), {seatNo:data.get(r.seatNo),updatedAt:now});
+                    else batch.set(reservationsCollection.doc(), {...r,seatNo:data.get(r.seatNo),createdAt:now,updatedAt:now});
+                    count++;
+                }
+            }
+            await batch.commit();
+            this.app.hideSidePanel();
+            this.clear();
+            this.app.showToast(count+'件を'+label+'しました','success');
+        } catch (error) {
+            console.error(error);
+            this.app.showToast(label+'に失敗しました。予約内容と通信状態を確認してください','error');
+        } finally {
+            container.inert = false;
+            this.busy = false;
+        }
+    }
+}

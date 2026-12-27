@@ -179,6 +179,58 @@ body {
 }
 
 /* 座席レイアウト */
+#rangeHint {
+    font-size: 13px;
+    color: #566579;
+    line-height: 40px;
+    user-select: none;
+}
+#rangeBar:not([hidden]) {
+    position: sticky;
+    top: 6px;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    background: #edf5ff;
+    color: #164877;
+    font-size: 14px;
+    border-radius: 8px;
+}
+#rangeBar button, #rangeFilter {
+    max-width: 100%;
+    padding: 6px 10px;
+    border: 1px solid #c7d9ee;
+    background: white;
+    color: inherit;
+    border-radius: 5px;
+    font: inherit;
+    cursor: pointer;
+}
+#rangeBar button:hover { background: #daeaff; }
+#rangeBar #rangeDelete { color: #b42336; }
+#rangeBar #rangeClear { margin-left: auto; }
+#rangeBox {
+    position: fixed;
+    pointer-events: none;
+    z-index: 100;
+    background: #2680ef1a;
+    border: 1px solid #1766c3;
+}
+#seatLayout { user-select: none; -webkit-touch-callout: none; }
+#seatLayout .range-selected { outline: 3px solid #2273d4; outline-offset: 1px; }
+#seatLayout .range-ok { outline: 3px solid #1976df; box-shadow: inset 0 0 0 100vw #358fff42; }
+#seatLayout .range-ng { outline: 3px solid #c32b3e; box-shadow: inset 0 0 0 100vw #df304a44; }
+#seatInfoText { overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+    #rangeHint { font-size: 0; }
+    #rangeHint::before { content: '席を長押しして複数選択'; font-size: 13px; }
+}
+@media print {
+    #rangeHint, #rangeBar:not([hidden]) { display: none; }
+}
 .seat-layout {
     display: grid;
     grid-template-columns: repeat(12, 1fr);
@@ -1646,11 +1698,6 @@ body {
         font-size: 13px;
     }
 
-    .delete-all-btn {
-        padding: 4px 7px;
-        font-size: 10px;
-    }
-
     /* ←→ボタン：inputと高さ・ベースラインを揃える */
     .date-nav-btn {
         height: 34px;
@@ -2001,29 +2048,61 @@ body {
     opacity: 0.5;
 }
 
-/* ========== 当日の予約を全て削除ボタン ========== */
-.delete-all-btn {
-    padding: 5px 9px;
-    background: #dc3545;
-    color: white;
-    border: none;
-    border-radius: 4px;
+/* 日付の操作 */
+.date-actions { position: relative; font-size: 14px; }
+.date-actions summary {
     cursor: pointer;
+    list-style: none;
+    padding: 6px 10px;
+    border-radius: 5px;
+    background: #eef2f6;
     font-weight: bold;
-    font-size: 11px;
-    transition: background 0.3s, transform 0.1s;
-    white-space: nowrap;
-    opacity: 0.82;
 }
-
-.delete-all-btn:hover {
-    background: #b02a37;
-    opacity: 1;
+.date-actions summary::-webkit-details-marker { display: none; }
+.date-actions > div {
+    position: absolute;
+    z-index: 100;
+    right: 0;
+    top: calc(100% + 5px);
+    width: max-content;
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 4px 18px #0003;
+    padding: 4px;
 }
-
-.delete-all-btn:active {
-    transform: scale(0.97);
+.date-actions button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: white;
+    border: none;
+    padding: 12px;
+    cursor: pointer;
+    font: inherit;
 }
+.date-actions button:hover, .date-actions summary:hover { background: #e3efff; }
+#deleteAllTodayBtn { color: #b02a37; border-top: 1px solid #eee; }
+#copyDay {
+    margin: auto;
+    width: min(410px, 94vw);
+    padding: 22px;
+    border: none;
+    border-radius: 12px;
+    color: #333;
+    font-size: 15px;
+}
+#copyDay::backdrop { background: #15233466; }
+#copyDay h2 { font-size: 19px; }
+#copyDay p, #copyDay fieldset { margin: 16px 0; }
+#copyTarget { width: 100%; padding: 8px; border: 1px solid #bbb; border-radius: 5px; font: inherit; }
+#copyDay fieldset { border: none; display: flex; gap: 16px; }
+#copyDay fieldset label { cursor: pointer; padding: 6px 0; }
+#copyDay input[type=radio] { margin-right: 4px; }
+#copySummary { background: #eef5ff; padding: 10px; border-radius: 6px; white-space: pre-line; }
+#copyConflicts { color: #a53d16; max-height: 20vh; overflow: auto; list-style: none; }
+#copyDay footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+#copyDay button { padding: 10px 12px; }
+#copyDay button:disabled { opacity: .55; cursor: not-allowed; }
 
 /* ========== ヘッダー 3カラムレイアウト ========== */
 .header-inner {

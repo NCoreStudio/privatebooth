@@ -42,7 +42,13 @@
                         </div>
                         <button class="admin-btn" id="adminBtn">管理者</button>
                         <button class="preview-btn" id="previewBtn">プレビュー</button>
-                        <button class="delete-all-btn" id="deleteAllTodayBtn">当日の予約を全て削除</button>
+                        <details class="date-actions" id="dateActions">
+                            <summary>日付の操作 ▾</summary>
+                            <div>
+                                <button id="copyDayBtn">別の日にコピー</button>
+                                <button id="deleteAllTodayBtn">当日の予約を全て削除</button>
+                            </div>
+                        </details>
                     </div>
                 </div>
                 <!-- 右：空きスペース（バランス用） -->
@@ -85,6 +91,16 @@
         <!-- 座席レイアウト -->
         <main class="main">
             <div id="dailyMessageBanner" class="daily-message-banner" style="display:none;"></div>
+            <div id="rangeHint">余白からドラッグで範囲選択・Ctrl＋クリックで席を追加</div>
+            <div id="rangeBar" hidden role="group" aria-label="選択した席の操作">
+                <strong id="rangeCount" aria-live="polite"></strong>
+                <select id="rangeFilter" aria-label="操作する予約"></select>
+                <button id="rangeAdd">予約を追加</button>
+                <button id="rangeMove">移動</button>
+                <button id="rangeCopy">複製</button>
+                <button id="rangeDelete">削除</button>
+                <button id="rangeClear" aria-label="選択解除">×</button>
+            </div>
             <div class="seat-layout" id="seatLayout">
             </div>
         </main>
@@ -293,6 +309,25 @@
         </div>
     </div>
 
+    <dialog id="copyDay" aria-labelledby="copyDayTitle">
+        <h2 id="copyDayTitle">予約を別の日にコピー</h2>
+        <p>コピー元　<strong id="copySource"></strong></p>
+        <label for="copyTarget">コピー先</label>
+        <input id="copyTarget" type="date" required autofocus>
+        <fieldset>
+            <legend>対象フロア</legend>
+            <label><input type="radio" name="copyFloor" value="all" checked>全フロア</label>
+            <label><input type="radio" name="copyFloor" value="6F">6F</label>
+            <label><input type="radio" name="copyFloor" value="7F">7F</label>
+        </fieldset>
+        <div role="status" id="copySummary"></div>
+        <ul id="copyConflicts"></ul>
+        <footer>
+            <button class="cancel-btn" id="cancelCopy">キャンセル</button>
+            <button class="submit-btn" id="confirmCopy" disabled>コピーする</button>
+        </footer>
+    </dialog>
+
     <!-- トースト通知 -->
     <div class="toast" id="toast"></div>
 
@@ -301,6 +336,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
 
     <script src="firebase.js"></script>
+    <script src="seat-selection.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

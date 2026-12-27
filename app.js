@@ -40,6 +40,7 @@ class BoothReservationApp {
     }
 
     init() {
+        this.range = new SeatSelection(this);
         this.setupEventListeners();
         this.initializeDateSelector();
         this.loadCourses();
@@ -251,7 +252,9 @@ class BoothReservationApp {
         });
 
         // 当日の予約を全て削除ボタン
+        this.setupDayCopy();
         document.getElementById('deleteAllTodayBtn').addEventListener('click', () => {
+            document.getElementById('dateActions').open = false;
             this.deleteAllTodayReservations();
         });
 
@@ -469,8 +472,8 @@ class BoothReservationApp {
         seatElement.appendChild(seatNumber);
         seatElement.appendChild(seatInfo);
         
-        seatElement.addEventListener('click', () => {
-            this.showSidePanel(seatNo);
+        seatElement.addEventListener('click', (event) => {
+            this.range.click(event, seatNo);
         });
         
         return seatElement;
@@ -724,11 +727,14 @@ class BoothReservationApp {
             return;
         }
         
-        if (startMin >= endMin) {
+        if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || startMin >= endMin) {
             this.showToast('終了時刻は開始時刻より後にしてください', 'error');
             return;
         }
         
+        if (this.range.editing) {
+            return this.range.save('add', { name, course, purposeType, note, startMin, endMin });
+        }
         try {
             const conflictingReservations = await this.checkConflicts(
                 this.currentDate, this.currentFloor, this.selectedSeat, startMin, endMin
@@ -1435,6 +1441,8 @@ class BoothReservationApp {
     }
 
     subscribeToReservations() {
+        this.range.clear();
+        this.hideSidePanel();
         if (this.unsubscribe) {
             this.unsubscribe();
         }
@@ -1452,6 +1460,7 @@ class BoothReservationApp {
                 
                 this.updateSeatColors();
                 this.renderReservationsList();
+                this.range.onReservationsChanged();
             });
     }
 
@@ -1978,6 +1987,7 @@ class BoothReservationApp {
     }
 
     hideSidePanel() {
+        if (this.range.editing) this.range.clear();
         const panel = document.getElementById('sidePanel');
         if (panel) panel.classList.remove('active');
         document.body.style.overflow = '';
@@ -1988,6 +1998,124 @@ class BoothReservationApp {
     populateSideTimeSelects() {
         if (this.sideStartSpinner) this.sideStartSpinner.setValue(9 * 60);
         if (this.sideEndSpinner)   this.sideEndSpinner.setValue(9 * 60 + 30);
+    }
+
+    setupDayCopy() {
+        const menu = document.getElementById('dateActions');
+        const dialog = document.getElementById('copyDay');
+        const target = document.getElementById('copyTarget');
+        const summary = document.getElementById('copySummary');
+        const conflicts = document.getElementById('copyConflicts');
+        const confirm = document.getElementById('confirmCopy');
+        const cancel = document.getElementById('cancelCopy');
+        const floors = dialog.querySelector('fieldset');
+        let source, preview, revision = 0;
+
+        document.addEventListener('click', e => {
+            if (!menu.contains(e.target)) menu.open = false;
+        });
+        menu.addEventListener('keydown', e => {
+            if (e.key === 'Escape') menu.open = false;
+        });
+
+        const refresh = async (commit = false) => {
+            const request = ++revision;
+            const date = target.value;
+            const floor = floors.querySelector(':checked').value;
+            confirm.disabled = true;
+            confirm.textContent = 'コピーする';
+            conflicts.replaceChildren();
+            if (!date || !target.validity.valid || date === source) {
+                summary.textContent = date === source ? 'コピー元とは別の日を選んでください。' : 'コピー先の日付を選んでください。';
+                return;
+            }
+            summary.textContent = '予約を確認しています…';
+            try {
+                const plan = await this.getDayCopyPlan(source, date, floor);
+                if (request !== revision) return;
+                // 確定直前にも再取得し、対象が変わったら再確認する。
+                const signature = JSON.stringify([date, floor, plan]);
+                if (commit && signature === preview && plan.ready.length) {
+                    summary.textContent = 'コピーしています…';
+                    const batch = db.batch();
+                    const now = new Date();
+                    for (const reservation of plan.ready) {
+                        batch.set(reservationsCollection.doc(), {
+                            ...reservation, date, createdAt: now, updatedAt: now
+                        });
+                    }
+                    await batch.commit();
+                    dialog.close();
+                    this.showToast(date + ' に' + plan.ready.length + '件コピーしました', 'success');
+                    return;
+                }
+                preview = signature;
+                const count = plan.ready.length;
+                const skipped = plan.skipped.length;
+                const lines = [];
+                if (commit) lines.push('予約が変更されました。内容をご確認ください。');
+                if (!count && !skipped) lines.push('コピー元に予約がありません。');
+                else lines.push('コピー対象　' + Object.entries(plan.counts).map(([f,n]) => f + ' ' + n + '件').join(' ／ '));
+                if (skipped) lines.push('時間が重なる' + skipped + '件はコピーしません。');
+                for (const r of plan.skipped) {
+                    const li = document.createElement('li');
+                    li.textContent = r.floor + '　' + r.seatNo + '番席　' + this.formatTime(r.startMin) + '〜' + this.formatTime(r.endMin);
+                    conflicts.append(li);
+                }
+                summary.textContent = lines.join('\n');
+                confirm.textContent = count + '件をコピー';
+                confirm.disabled = !count;
+            } catch (error) {
+                if (request !== revision) return;
+                console.error(error);
+                summary.textContent = '処理に失敗しました。通信状態と予約内容を確認してから、再度お試しください。';
+            }
+        };
+        document.getElementById('copyDayBtn').onclick = () => {
+            menu.open = false;
+            source = this.currentDate;
+            if (!source) return this.showToast('コピー元の日付を選んでください', 'error');
+            document.getElementById('copySource').textContent = source;
+            floors.querySelector('[value="all"]').checked = true;
+            target.value = '';
+            dialog.showModal();
+            refresh();
+        };
+        target.oninput = floors.onchange = () => refresh();
+        cancel.onclick = () => dialog.close();
+        dialog.onclose = () => { revision++; };
+        dialog.oncancel = e => { if (cancel.disabled) e.preventDefault(); };
+        confirm.onclick = async () => {
+            target.disabled = floors.disabled = cancel.disabled = true;
+            try { await refresh(true); }
+            finally { target.disabled = floors.disabled = cancel.disabled = false; }
+        };
+    }
+
+    async getDayCopyPlan(source, target, floor) {
+        const read = async date => {
+            let query = reservationsCollection.where('date', '==', date);
+            if (floor !== 'all') query = query.where('floor', '==', floor);
+            const snapshot = await query.get({ source: 'server' });
+            return snapshot.docs.map(doc => doc.data());
+        };
+        const [originals, occupied] = await Promise.all([read(source), read(target)]);
+        const counts = floor === 'all' ? { '6F': 0, '7F': 0 } : { [floor]: 0 };
+        const ready = [], skipped = [];
+        for (const r of originals) {
+            if (!Object.hasOwn(counts, r.floor)) continue;
+            if (occupied.some(o => o.floor === r.floor && o.seatNo === r.seatNo &&
+                o.startMin < r.endMin && r.startMin < o.endMin)) {
+                skipped.push(r);
+                continue;
+            }
+            // 元の一括予約ログから独立させる。
+            const { batchId, createdAt, updatedAt, ...copy } = r;
+            ready.push(copy);
+            counts[r.floor]++;
+            occupied.push(r);
+        }
+        return { ready, skipped, counts };
     }
 
     async deleteAllTodayReservations() {
@@ -3157,7 +3285,7 @@ window.onload = function() {
     updateSeatDraggable() {
         document.querySelectorAll('.seat').forEach(seatEl => {
             const seatNo = parseInt(seatEl.dataset.seat);
-            seatEl.draggable = this.reservations.some(r => r.seatNo === seatNo);
+            seatEl.draggable = !this.range.seats.size && this.reservations.some(r => r.seatNo === seatNo);
         });
     }
 
