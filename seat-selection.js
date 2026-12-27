@@ -55,6 +55,7 @@ class SeatSelection {
         clearTimeout(this.timer);
         this.pointer = null;
         this.box.hidden = true;
+        this.bar.style.visibility = '';
         this.preview(null);
         this.app.updateSeatDraggable();
     }
@@ -112,6 +113,10 @@ class SeatSelection {
             return;
         }
         if (this.editing && tile) return;
+        if (!touch) {
+            e.preventDefault();
+            window.getSelection()?.removeAllRanges();
+        }
         if (tile) tile.draggable = false;
         this.pointer = { x: e.clientX, y: e.clientY, seat, touch, group,
             base: add ? [...this.seats] : [] };
@@ -136,7 +141,7 @@ class SeatSelection {
             p.active = true;
             this.ignoreClick = true;
             if (p.group) this.place('move', p.seat);
-            else this.bar.hidden = true;
+            else this.bar.style.visibility = 'hidden';
         }
         if (p.group) return this.preview(e.target.closest('.seat'));
         const left = Math.min(x,p.x), top = Math.min(y,p.y);

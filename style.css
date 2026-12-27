@@ -212,12 +212,19 @@ body {
 #rangeBar button:hover { background: #daeaff; }
 #rangeBar #rangeDelete { color: #b42336; }
 #rangeBar #rangeClear { margin-left: auto; }
+.main {
+    -webkit-user-select: none;
+    user-select: none;
+}
 #rangeBox {
     position: fixed;
     pointer-events: none;
-    z-index: 100;
-    background: #2680ef1a;
-    border: 1px solid #1766c3;
+    z-index: 9999;
+    background: rgba(0, 120, 255, .24);
+    border: 2px solid #0067d9;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.9);
+    min-width: 2px;
+    min-height: 2px;
 }
 #seatLayout { user-select: none; -webkit-touch-callout: none; }
 #seatLayout .range-selected { outline: 3px solid #2273d4; outline-offset: 1px; }
