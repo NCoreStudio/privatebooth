@@ -27,9 +27,9 @@ class SeatSelection {
         }, true);
         this.layout.oncontextmenu = e => { if (this.touch || this.pointer?.touch || e.pointerType === 'touch') e.preventDefault(); };
         this.layout.addEventListener('pointermove', e => {
-            if (this.mode && !this.pointer) this.preview(e.target.closest('.seat'));
+            if (this.mode && !this.pointer && !this.pasteTarget) this.preview(e.target.closest('.seat'));
         });
-        this.layout.onpointerleave = () => this.preview(null);
+        this.layout.onpointerleave = () => { if (!this.pasteTarget) this.preview(null); };
         this.layout.parentElement.addEventListener('pointerdown', e => this.start(e));
         window.addEventListener('pointermove', e => this.move(e));
         window.addEventListener('pointerup', e => this.end(e));
@@ -41,10 +41,29 @@ class SeatSelection {
         window.addEventListener('blur', interrupt);
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape' && !document.querySelector('dialog[open]')) this.cancel();
+            else this.shortcut(e);
         });
         document.addEventListener('pointerdown', e => {
             if (this.seats.size && !e.target.closest('.main, #sidePanel, #editReservationModal')) this.cancel();
         }, true);
+    }
+
+    shortcut(e) {
+        if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat || e.isComposing ||
+            this.busy || this.pointer || this.editing || this.editor || this.seats.size < 2 ||
+            e.target.isContentEditable || e.target.closest('input, textarea, select') ||
+            document.querySelector('.modal.active, dialog[open], #sidePanel.active')) return;
+        if (e.code === 'KeyC' && this.records.length && !this.mode) {
+            e.preventDefault();
+            this.place('clipboard');
+        } else if (e.code === 'KeyV' && this.mode === 'clipboard') {
+            e.preventDefault();
+            const tile = this.pasteTarget || this.layout.querySelector('.seat:hover');
+            if (!tile) return;
+            const map = this.mapping(+tile.dataset.seat);
+            if (this.valid(map, this.app.reservations)) this.save('copy', map);
+            else this.preview(tile);
+        }
     }
 
     get tiles() { return [...this.layout.querySelectorAll('.seat')]; }
@@ -75,6 +94,7 @@ class SeatSelection {
         this.seats.clear();
         this.selectionVersion = null;
         this.mode = null;
+        this.pasteTarget = null;
         this.touch = false;
         this.editing = false;
         this.stop();
@@ -86,6 +106,11 @@ class SeatSelection {
 
     click(e, seat) {
         if (this.ignoreClick || this.busy) return;
+        if (this.mode === 'clipboard') {
+            this.pasteTarget = e.currentTarget;
+            this.preview(this.pasteTarget);
+            return;
+        }
         if (this.mode) return this.drop(seat);
         if (e.ctrlKey || e.metaKey || this.touch) {
             if (this.editing) return;
@@ -122,6 +147,7 @@ class SeatSelection {
         }
         if (this.editing && tile) return;
         if (!touch) {
+            if (document.activeElement.matches('input, textarea, select')) document.activeElement.blur();
             e.preventDefault();
             window.getSelection()?.removeAllRanges();
         }
