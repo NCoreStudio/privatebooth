@@ -216,7 +216,7 @@ class SeatSelection {
         const records = this.records;
         this.bar.hidden = !!this.mode;
         document.getElementById('rangeAdd').hidden = !!records.length;
-        document.getElementById('rangeEdit').hidden = !records.length;
+        document.getElementById('rangeEdit').hidden = this.seats.size !== 1 || !records.length;
         document.getElementById('rangeDelete').hidden = !records.length;
         for (const t of this.tiles) {
             const n = +t.dataset.seat;

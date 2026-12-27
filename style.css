@@ -210,7 +210,7 @@ body {
 }
 #rangeBar button:hover { background: #daeaff; }
 #rangeBar #rangeDelete { color: #b42336; }
-#rangeBar #rangeDelete { border-left: 1px solid #e1e8ef; }
+#rangeEdit:not([hidden]) ~ #rangeDelete { border-left: 1px solid #e1e8ef; }
 #rangeFilter { width: 100%; margin-bottom: 12px; padding: 8px; }
 #editReservationModal .modal-footer { flex-wrap: wrap; padding: 12px; }
 #editReservationModal .modal-footer button { padding: 8px 12px; }
