@@ -4,18 +4,20 @@ class SeatSelection {
         this.app = app;
         this.layout = document.getElementById('seatLayout');
         this.bar = document.getElementById('rangeBar');
-        this.filter = document.getElementById('rangeFilter');
+        this.filter = document.createElement('select');
+        this.filter.id = 'rangeFilter';
+        this.filter.setAttribute('aria-label','編集する予約');
         this.seats = new Set();
         this.box = document.createElement('div');
         this.box.id = 'rangeBox';
         this.box.hidden = true;
         document.body.append(this.box);
-        this.filter.onchange = () => this.render();
-        document.getElementById('rangeClear').onclick = () => this.cancel();
+        this.filter.onchange = () => this.edit();
+        document.getElementById('rangeEdit').onclick = () => this.edit();
         document.getElementById('rangeAdd').onclick = () => this.openForm();
         document.getElementById('rangeDelete').onclick = () => this.save('delete');
-        document.getElementById('rangeMove').onclick = () => this.place('move');
-        document.getElementById('rangeCopy').onclick = () => this.place('copy');
+        window.addEventListener('resize', () => this.position());
+        window.addEventListener('scroll', () => this.position(), true);
         this.layout.addEventListener('dragstart', e => {
             if (this.pointer || this.seats.size || this.busy) {
                 e.preventDefault();
@@ -40,7 +42,7 @@ class SeatSelection {
             if (e.key === 'Escape' && !document.querySelector('dialog[open]')) this.cancel();
         });
         document.addEventListener('pointerdown', e => {
-            if (this.seats.size && !e.target.closest('.main, #sidePanel')) this.cancel();
+            if (this.seats.size && !e.target.closest('.main, #sidePanel, #editReservationModal')) this.cancel();
         }, true);
     }
 
@@ -67,6 +69,8 @@ class SeatSelection {
     }
 
     clear() {
+        this.editor?.remove();
+        this.editor = null;
         this.seats.clear();
         this.selectionVersion = null;
         this.mode = null;
@@ -91,7 +95,11 @@ class SeatSelection {
             this.sync();
         } else {
             this.cancel();
-            this.app.showSidePanel(seat);
+            if (this.app.reservations.some(r => r.seatNo === seat)) {
+                this.app.hideSidePanel();
+                this.seats.add(seat);
+                this.sync();
+            } else this.app.showSidePanel(seat);
         }
     }
 
@@ -108,7 +116,7 @@ class SeatSelection {
         const add = e.ctrlKey || e.metaKey;
         const group = !add && this.seats.has(seat) && this.records.some(r => r.seatNo === seat);
         if (!touch && !add && tile?.draggable) return; // 既存の単席ドラッグ
-        if (touch && (!tile || this.touch)) {
+        if (touch && (!tile || this.touch) && !group) {
             if (!tile) this.cancel();
             return;
         }
@@ -120,7 +128,7 @@ class SeatSelection {
         if (tile) tile.draggable = false;
         this.pointer = { x: e.clientX, y: e.clientY, seat, touch, group,
             base: add ? [...this.seats] : [] };
-        if (touch) this.timer = setTimeout(() => {
+        if (touch && !group) this.timer = setTimeout(() => {
             this.app.hideSidePanel();
             this.touch = true;
             this.ignoreClick = true;
@@ -134,7 +142,7 @@ class SeatSelection {
         if (!p || !e.isPrimary) return;
         const x = e.clientX, y = e.clientY;
         if (!p.active && Math.hypot(x - p.x, y - p.y) < 5) return;
-        if (p.touch) return this.stop();
+        if (p.touch && !p.group) return this.stop();
         if (!p.active) {
             if (this.editing) return this.cancel();
             this.app.hideSidePanel();
@@ -143,7 +151,7 @@ class SeatSelection {
             if (p.group) this.place('move', p.seat);
             else this.bar.style.visibility = 'hidden';
         }
-        if (p.group) return this.preview(e.target.closest('.seat'));
+        if (p.group) return this.preview(document.elementFromPoint(x,y)?.closest('.seat'));
         const left = Math.min(x,p.x), top = Math.min(y,p.y);
         const right = Math.max(x,p.x), bottom = Math.max(y,p.y);
         this.box.hidden = false;
@@ -162,13 +170,13 @@ class SeatSelection {
         const p = this.pointer;
         if (!p || !e.isPrimary) return;
         this.stop();
-        if (p.touch) return;
+        if (p.touch && !p.active) return;
         if (!p.active) {
             if (!p.seat) this.cancel();
             return;
         }
         if (p.group) {
-            const target = e.target.closest('.seat');
+            const target = document.elementFromPoint(e.clientX,e.clientY)?.closest('.seat');
             if (target) this.drop(+target.dataset.seat);
             else this.cancel();
         } else {
@@ -206,21 +214,106 @@ class SeatSelection {
 
     render() {
         const records = this.records;
-        this.bar.hidden = false;
-        document.getElementById('rangeHint').hidden = true;
-        document.getElementById('rangeCount').textContent = this.mode
-            ? (this.mode === 'move' ? '移動' : '複製')+'先を選択（基準 '+this.anchor+'番席）'
-            : this.seats.size+'席選択中'+(records.length ? '・'+records.length+'件' : '');
-        this.filter.hidden = !!this.mode || this.filter.options.length <= 2;
-        document.getElementById('rangeAdd').hidden = !!this.mode;
-        for (const id of ['rangeMove','rangeCopy','rangeDelete']) {
-            document.getElementById(id).hidden = !!this.mode || !records.length;
-        }
+        this.bar.hidden = !!this.mode;
+        document.getElementById('rangeAdd').hidden = !!records.length;
+        document.getElementById('rangeEdit').hidden = !records.length;
+        document.getElementById('rangeDelete').hidden = !records.length;
         for (const t of this.tiles) {
             const n = +t.dataset.seat;
             t.classList.toggle('range-selected', this.filter.value || this.mode
                 ? records.some(r => r.seatNo === n) : this.seats.has(n));
         }
+        this.position();
+    }
+
+    position() {
+        if (this.bar.hidden || this.pointer?.active) return;
+        const boxes = this.tiles.filter(t => this.seats.has(+t.dataset.seat)).map(t => t.getBoundingClientRect());
+        if (!boxes.length) return;
+        const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
+        const top = Math.min(...boxes.map(b => b.top)), bottom = Math.max(...boxes.map(b => b.bottom));
+        const {offsetWidth:w,offsetHeight:h} = this.bar;
+        // 隣の席の中心を塞がないよう、選択範囲の上端に寄せる。
+        let x = right + 10, y = top - h/2;
+        if (x + w > innerWidth - 8) {
+            x = left - 10 - w;
+            if (x < 8) {
+                x = (left + right - w)/2;
+                y = bottom + h + 18 < innerHeight ? bottom + 10 : top - h - 10;
+            }
+        }
+        if (innerWidth <= 768) {
+            x = right - w;
+            y = top >= h + 18 ? top - h - 10 : bottom + 10;
+        }
+        this.bar.style.visibility = bottom < 0 || top > innerHeight ? 'hidden' : '';
+        this.bar.style.left = Math.max(8,Math.min(x,innerWidth-w-8))+'px';
+        this.bar.style.top = Math.max(8,Math.min(y,innerHeight-h-8))+'px';
+    }
+
+    edit() {
+        const records = this.records;
+        const first = records[0];
+        this.bar.hidden = true;
+        this.app.editReservationFromSidebar(first);
+        const modal = this.editor = document.getElementById('editReservationModal');
+        modal.querySelector('h3').textContent = records.length === 1 ? '予約編集・'+first.seatNo+'番席' : '予約編集・'+records.length+'件';
+        modal.querySelector('#editResSeat').closest('.form-group').hidden = true;
+        const body = modal.querySelector('.modal-body');
+        const multiple = this.filter.options.length > 2;
+        if (multiple) body.prepend(this.filter);
+        const fields = () => ({
+            name: modal.querySelector('#editResName').value.trim(),
+            course: modal.querySelector('#editResCourse').value,
+            note: modal.querySelector('#editResNote').value.trim(),
+            purposeType: modal.querySelector('input[name="editResPurpose"]:checked')?.value,
+            startMin: +modal.querySelector('#editResStart').value,
+            endMin: +modal.querySelector('#editResEnd').value
+        });
+        const initial = fields();
+        if (records.length > 1) {
+            const info = document.createElement('p');
+            info.textContent = '先頭の予約を表示しています。変更した項目だけを全件に反映します。';
+            body.prepend(info);
+        }
+        const footer = modal.querySelector('.modal-footer');
+        const close = () => { modal.remove(); this.editor = null; };
+        modal.querySelector('.close-btn').onclick = footer.querySelector('.cancel-btn').onclick = () => {
+            close();
+            this.filter.value = '';
+            this.render();
+        };
+        const extra = (label, fn) => {
+            const button = document.createElement('button');
+            button.className = 'cancel-btn';
+            button.textContent = label;
+            button.onclick = () => { close(); fn(); };
+            footer.prepend(button);
+        };
+        extra('複製', () => {
+            if (records.length === 1) {
+                this.clear();
+                this.app.showDuplicateReservationModal(first);
+            } else {
+                this.place('copy');
+                this.app.showToast('複製先を選択してください（基準 '+this.anchor+'番席）','info');
+            }
+        });
+        extra('予約を追加', () => this.openForm());
+        if (this.filter.value) {
+            const remove = document.createElement('button');
+            remove.className = 'cancel-btn';
+            remove.textContent = '選択分を削除';
+            remove.onclick = () => this.save('delete');
+            footer.prepend(remove);
+        }
+        footer.querySelector('.submit-btn').onclick = () => {
+            const values = fields();
+            if (!values.name || values.startMin >= values.endMin) return this.app.showToast('名前と時間を確認してください','error');
+            const changes = Object.fromEntries(Object.entries(values).filter(([k,v]) => v !== initial[k]));
+            if (!Object.keys(changes).length) return this.cancel();
+            this.save('edit', changes);
+        };
     }
 
     openForm() {
@@ -279,11 +372,18 @@ class SeatSelection {
 
     drop(target) {
         const map = this.mapping(target);
+        if (this.mode === 'move') {
+            if (target !== this.anchor && this.valid(map, this.app.reservations)) return this.save('move',map);
+            this.mode = null;
+            this.render();
+            if (target !== this.anchor) this.app.showToast('移動先の配置または予約時間が重なっています','error');
+            return;
+        }
         if (target === this.anchor || !this.valid(map, this.app.reservations)) {
             return this.app.showToast('元の席と異なる、同じ配置で空いている場所を選んでください', 'error');
         }
         const pairs = [...map].sort(([a],[b])=>a-b).map(([a,b])=>a+'→'+b).join('、');
-        if (confirm(this.records.length+'件を'+(this.mode === 'move'?'移動':'複製')+'しますか？\n席番号　'+pairs)) {
+        if (confirm(this.records.length+'件を複製しますか？\n席番号　'+pairs)) {
             this.save(this.mode, map);
         }
     }
@@ -293,13 +393,14 @@ class SeatSelection {
         const {currentDate:date,currentFloor:floor} = this.app;
         const seats = [...this.seats];
         const records = this.records;
-        const label = {add:'登録',copy:'複製',move:'移動',delete:'削除'}[action];
+        const label = {add:'登録',copy:'複製',move:'移動',delete:'削除',edit:'更新'}[action];
         const affected = [...new Set(records.map(r=>r.seatNo))].sort((a,b)=>a-b);
         if (action === 'delete' && !confirm(date+' '+floor+'　'+affected.length+
             '席・'+records.length+'件を削除しますか？\n'+affected.join('・')+'番席\n'+this.filter.selectedOptions[0].text+'\nこの操作は元に戻せません。')) return;
         this.busy = true;
         const container = this.layout.closest('.container');
         container.inert = true;
+        if (this.editor) this.editor.inert = true;
         try {
             const snapshot = await reservationsCollection.where('date','==',date).where('floor','==',floor).get({source:'server'});
             const rows = snapshot.docs.map(doc => ({...doc.data(),id:doc.id}));
@@ -320,12 +421,21 @@ class SeatSelection {
                     const fresh = rows.find(o => o.id === r.id);
                     return !fresh || Object.keys(r).some(k => JSON.stringify(r[k]) !== JSON.stringify(fresh[k]));
                 });
-                if (changed || (action !== 'delete' && !this.valid(data,rows))) {
+                if (changed || (['move','copy'].includes(action) && !this.valid(data,rows))) {
                     this.clear();
                     return this.app.showToast('予約が変わりました。再度選択してください','error');
                 }
+                if (action === 'edit') {
+                    const ids = new Set(records.map(r=>r.id));
+                    const updated = rows.map(r=>ids.has(r.id) ? {...r,...data} : r);
+                    if (updated.some(r=>ids.has(r.id) && (r.startMin >= r.endMin ||
+                        updated.some(o=>r.id !== o.id && r.seatNo === o.seatNo && this.overlaps(r,o))))) {
+                        return this.app.showToast('予約時間が不正か、他の予約と重なっています','error');
+                    }
+                }
                 for (const {id,batchId,...r} of records) {
                     if (action === 'delete') batch.delete(reservationsCollection.doc(id));
+                    else if (action === 'edit') batch.update(reservationsCollection.doc(id), {...data,updatedAt:now});
                     else if (action === 'move') batch.update(reservationsCollection.doc(id), {seatNo:data.get(r.seatNo),updatedAt:now});
                     else batch.set(reservationsCollection.doc(), {...r,seatNo:data.get(r.seatNo),createdAt:now,updatedAt:now});
                     count++;
@@ -339,6 +449,11 @@ class SeatSelection {
             console.error(error);
             this.app.showToast(label+'に失敗しました。予約内容と通信状態を確認してください','error');
         } finally {
+            if (this.editor) this.editor.inert = false;
+            if (action === 'move' && this.mode) {
+                this.mode = null;
+                this.render();
+            }
             container.inert = false;
             this.busy = false;
         }

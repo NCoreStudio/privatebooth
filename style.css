@@ -186,23 +186,22 @@ body {
     user-select: none;
 }
 #rangeBar:not([hidden]) {
-    position: sticky;
-    top: 6px;
-    z-index: 20;
+    position: fixed;
+    z-index: 100;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding: 3px 8px;
-    background: #edf5ff;
+    padding: 4px;
+    background: white;
+    border: 1px solid #dce4ed;
+    box-shadow: 0 4px 18px #162f5033;
+    white-space: nowrap;
     color: #164877;
     font-size: 14px;
     border-radius: 8px;
 }
-#rangeBar button, #rangeFilter {
-    max-width: 100%;
-    padding: 6px 10px;
-    border: 1px solid #c7d9ee;
+#rangeBar button {
+    padding: 9px 14px;
+    border: 0;
     background: white;
     color: inherit;
     border-radius: 5px;
@@ -211,7 +210,11 @@ body {
 }
 #rangeBar button:hover { background: #daeaff; }
 #rangeBar #rangeDelete { color: #b42336; }
-#rangeBar #rangeClear { margin-left: auto; }
+#rangeBar #rangeDelete { border-left: 1px solid #e1e8ef; }
+#rangeFilter { width: 100%; margin-bottom: 12px; padding: 8px; }
+#editReservationModal .modal-footer { flex-wrap: wrap; padding: 12px; }
+#editReservationModal .modal-footer button { padding: 8px 12px; }
+#seatLayout .range-selected.reserved { touch-action: none; cursor: grab; }
 .main {
     -webkit-user-select: none;
     user-select: none;

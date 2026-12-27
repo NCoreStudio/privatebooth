@@ -1564,12 +1564,12 @@ class BoothReservationApp {
                 <div class="modal-body">
                     <div class="form-group">
                         <label>名前</label>
-                        <input type="text" id="editResName" value="${reservation.name}" required>
+                        <input type="text" id="editResName" required>
                     </div>
                     <div class="form-group">
                         <label>コース</label>
                         <div id="editResCourseContainer" class="custom-select-container">
-                            <input type="hidden" id="editResCourse" value="${reservation.course || ''}">
+                            <input type="hidden" id="editResCourse">
                         </div>
                     </div>
                     <div class="form-group">
@@ -1582,7 +1582,7 @@ class BoothReservationApp {
                     </div>
                     <div class="form-group">
                         <label>備考</label>
-                        <textarea id="editResNote">${reservation.note || ''}</textarea>
+                        <textarea id="editResNote"></textarea>
                     </div>
                     <div class="form-group">
                         <label>時刻 <span class="time-scroll-hint">（スクロール操作）</span></label>
@@ -1614,6 +1614,9 @@ class BoothReservationApp {
 
         document.body.appendChild(modal);
 
+        document.getElementById('editResName').value = reservation.name || '';
+        document.getElementById('editResCourse').value = reservation.course || '';
+        document.getElementById('editResNote').value = reservation.note || '';
         // 編集モーダルの時刻スピナー（開始変更時に終了を自動追従）
         let editEndSpinner;
         const editStartSpinner = this.createTimeSpinner(
