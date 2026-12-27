@@ -179,12 +179,6 @@ body {
 }
 
 /* 座席レイアウト */
-#rangeHint {
-    font-size: 13px;
-    color: #566579;
-    line-height: 40px;
-    user-select: none;
-}
 #rangeBar:not([hidden]) {
     position: fixed;
     z-index: 100;
@@ -234,12 +228,8 @@ body {
 #seatLayout .range-ok { outline: 3px solid #1976df; box-shadow: inset 0 0 0 100vw #358fff42; }
 #seatLayout .range-ng { outline: 3px solid #c32b3e; box-shadow: inset 0 0 0 100vw #df304a44; }
 #seatInfoText { overflow-wrap: anywhere; }
-@media (pointer: coarse) {
-    #rangeHint { font-size: 0; }
-    #rangeHint::before { content: '席を長押しして複数選択'; font-size: 13px; }
-}
 @media print {
-    #rangeHint, #rangeBar:not([hidden]) { display: none; }
+    #rangeBar:not([hidden]) { display: none; }
 }
 .seat-layout {
     display: grid;
@@ -1325,6 +1315,7 @@ body {
 
 /* 席選択ボタン */
 .seat-pick-container {
+    user-select: none;
     display: grid;
     grid-template-columns: repeat(12, 1fr);
     gap: 8px;

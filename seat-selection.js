@@ -12,6 +12,7 @@ class SeatSelection {
         this.box.id = 'rangeBox';
         this.box.hidden = true;
         document.body.append(this.box);
+        this.setupAdminSelection();
         this.filter.onchange = () => this.edit();
         document.getElementById('rangeEdit').onclick = () => this.edit();
         document.getElementById('rangeAdd').onclick = () => this.openForm();
@@ -78,7 +79,6 @@ class SeatSelection {
         this.editing = false;
         this.stop();
         this.bar.hidden = true;
-        document.getElementById('rangeHint').hidden = false;
         document.getElementById('reservationsList').hidden = false;
         document.getElementById('sideSubmitBtn').textContent = '予約登録';
         this.tiles.forEach(t => t.classList.remove('range-selected'));
@@ -152,18 +152,67 @@ class SeatSelection {
             else this.bar.style.visibility = 'hidden';
         }
         if (p.group) return this.preview(document.elementFromPoint(x,y)?.closest('.seat'));
+        const intersects = this.drawBox(p,x,y);
+        this.seats = new Set(p.base);
+        for (const tile of this.tiles) {
+            const n = +tile.dataset.seat;
+            if (intersects(tile)) this.seats.add(n);
+            tile.classList.toggle('range-selected', this.seats.has(n));
+        }
+    }
+
+    drawBox(p,x,y) {
         const left = Math.min(x,p.x), top = Math.min(y,p.y);
         const right = Math.max(x,p.x), bottom = Math.max(y,p.y);
         this.box.hidden = false;
         Object.assign(this.box.style, {left:left+'px', top:top+'px',
             width:right-left+'px', height:bottom-top+'px'});
-        this.seats = new Set(p.base);
-        for (const tile of this.tiles) {
+        return tile => {
             const b = tile.getBoundingClientRect();
-            const n = +tile.dataset.seat;
-            if (b.left < right && b.right > left && b.top < bottom && b.bottom > top) this.seats.add(n);
-            tile.classList.toggle('range-selected', this.seats.has(n));
-        }
+            return b.left < right && b.right > left && b.top < bottom && b.bottom > top;
+        };
+    }
+
+    setupAdminSelection() {
+        const grid = document.getElementById('seatPickContainer');
+        let drag;
+        const finish = commit => {
+            if (!drag) return;
+            if (drag.active) {
+                this.box.hidden = true;
+                for (const button of grid.children) {
+                    const seat = +button.dataset.seat;
+                    if (commit) {
+                        if (button.classList.contains('is-selected')) this.app.selectedSeats.add(seat);
+                        else this.app.selectedSeats.delete(seat);
+                    } else button.classList.toggle('is-selected', this.app.selectedSeats.has(seat));
+                }
+            }
+            drag = null;
+        };
+        grid.addEventListener('pointerdown', e => {
+            if (!e.isPrimary || e.button !== 0 || e.pointerType === 'touch') return;
+            const start = e.target.closest('.seat-pick');
+            drag = {id:e.pointerId, x:e.clientX, y:e.clientY, remove:start?.classList.contains('is-selected')};
+        });
+        window.addEventListener('pointermove', e => {
+            if (!drag || drag.id !== e.pointerId) return;
+            if (!drag.active) {
+                if (Math.hypot(e.clientX-drag.x,e.clientY-drag.y) < 5) return;
+                // ドラッグ時だけグリッドで受け取り、通常のボタンクリックと区別する。
+                grid.setPointerCapture(e.pointerId);
+                drag.active = true;
+            }
+            const intersects = this.drawBox(drag,e.clientX,e.clientY);
+            for (const button of grid.children) {
+                const selected = intersects(button) ? !drag.remove : this.app.selectedSeats.has(+button.dataset.seat);
+                button.classList.toggle('is-selected', selected);
+            }
+        });
+        window.addEventListener('pointerup', e => { if (drag?.id === e.pointerId) finish(true); });
+        window.addEventListener('pointercancel', () => finish(false));
+        window.addEventListener('blur', () => finish(false));
+        window.addEventListener('keydown', e => { if (e.key === 'Escape') finish(false); });
     }
 
     end(e) {
