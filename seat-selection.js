@@ -50,18 +50,21 @@ class SeatSelection {
 
     shortcut(e) {
         if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat || e.isComposing ||
-            this.busy || this.pointer || this.editing || this.editor || this.seats.size < 2 ||
+            this.busy || this.pointer || this.editing || this.editor || !this.seats.size ||
             e.target.isContentEditable || e.target.closest('input, textarea, select') ||
             document.querySelector('.modal.active, dialog[open], #sidePanel.active')) return;
-        if (e.code === 'KeyC' && this.records.length && !this.mode) {
+        const clipboard = this.mode === 'clipboard' || this.mode === 'cut';
+        if (['KeyC','KeyX'].includes(e.code) && this.records.length && (!this.mode || clipboard)) {
             e.preventDefault();
-            this.place('clipboard');
-        } else if (e.code === 'KeyV' && this.mode === 'clipboard') {
+            this.pasteTarget = null;
+            this.preview(null);
+            this.place(e.code === 'KeyX' ? 'cut' : 'clipboard');
+        } else if (e.code === 'KeyV' && clipboard) {
             e.preventDefault();
             const tile = this.pasteTarget || this.layout.querySelector('.seat:hover');
             if (!tile) return;
             const map = this.mapping(+tile.dataset.seat);
-            if (this.valid(map, this.app.reservations)) this.save('copy', map);
+            if (this.valid(map, this.app.reservations)) this.save(this.mode === 'cut' ? 'move' : 'copy', map);
             else this.preview(tile);
         }
     }
@@ -106,7 +109,7 @@ class SeatSelection {
 
     click(e, seat) {
         if (this.ignoreClick || this.busy) return;
-        if (this.mode === 'clipboard') {
+        if (this.mode === 'clipboard' || this.mode === 'cut') {
             this.pasteTarget = e.currentTarget;
             this.preview(this.pasteTarget);
             return;
@@ -429,7 +432,8 @@ class SeatSelection {
 
     valid(map, rows) {
         const records = this.records;
-        const moving = new Set(this.mode === 'move' ? records.map(r => r.id) : []);
+        const moving = new Set(['move','cut'].includes(this.mode) ? records.map(r => r.id) : []);
+        if (this.mode === 'cut' && map.get(this.anchor) === this.anchor) return false;
         return records.length && records.every(r => map.get(r.seatNo) &&
             !rows.some(o => !moving.has(o.id) && o.seatNo === map.get(r.seatNo) && this.overlaps(o,r)));
     }
@@ -525,7 +529,7 @@ class SeatSelection {
             this.app.showToast(label+'に失敗しました。予約内容と通信状態を確認してください','error');
         } finally {
             if (this.editor) this.editor.inert = false;
-            if (action === 'move' && this.mode) {
+            if (action === 'move' && this.mode === 'move') {
                 this.mode = null;
                 this.render();
             }
